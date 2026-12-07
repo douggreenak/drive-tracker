@@ -4,7 +4,7 @@
 import { prisma } from "@/lib/db";
 import { fillFromGeocoder, searchCenter, type Geocoder } from "@/lib/geocode";
 import { estimateTravelSeconds } from "@/lib/route";
-import { ApiError, parseScheduledCreateWithMeta, parseTripCreate, startOfLocalDay, type Stop } from "@/lib/api-input";
+import { ApiError, parseScheduledCreateWithMeta, parseScheduledPatch, parseTripCreate, startOfLocalDay, type Stop } from "@/lib/api-input";
 import {
   formatLocal, looksLikeStreetAddress, norm, resolveLocations, resolvePayer, resolveVehicle,
   type Lookup, type Place, type ResolvedLoc, type LocInput,
@@ -224,6 +224,87 @@ export async function createScheduledDrive(raw: unknown) {
     summary: `Scheduled "${drive.title}": ${describePlaces(resolved)}, departing ${departureLocal}` +
       (drive.estimatedTravelTime ? `, arriving about ${arrivalLocal}` : "") +
       `. Gas paid by ${payer.label}` + (vehicle ? `; vehicle: ${vehicle.name}` : "") + ".",
+  };
+}
+
+/**
+ * Modify an existing scheduled drive. Only the fields present change. Place names (start/stops/end) are
+ * resolved exactly like on create; changing the route or departure re-estimates travel time and arrival
+ * unless the caller sets them. Returns the stored drive plus a plain `changes` list ("departure: … → …").
+ * `stops: []` clears the stops. `isCanceled: true` cancels the drive (there is no delete through here).
+ */
+export async function updateScheduledDrive(raw: unknown) {
+  const lookup = await loadLookup();
+  const { id, data } = parseScheduledPatch(raw, { defaultTimeZone: lookup.timezone });
+  if (Object.keys(data).length === 0) throw new ApiError(400, "No updatable fields in body");
+  const before = await prisma.scheduledDrive.findUnique({ where: { id } });
+  if (!before) throw new ApiError(404, `No scheduled drive with id ${id}`);
+
+  const patch: Record<string, unknown> = { ...data };
+  const routeChanged = ["startAddress", "endAddress", "stops"].some((k) => k in data);
+  if (routeChanged) {
+    const oldStops = (Array.isArray(before.stops) ? before.stops : []) as Stop[];
+    const newStops = ("stops" in data ? ((data.stops as Stop[] | undefined) ?? []) : oldStops);
+    const keepStart = !("startAddress" in data);
+    const keepEnd = !("endAddress" in data);
+    const endFollowsStops = "stops" in data && newStops.length > 0 && oldStops.length > 0 && oldStops[oldStops.length - 1].address === before.endAddress;
+    const locs: LocInput[] = [
+      keepStart
+        ? { field: "start", address: before.startAddress, lat: before.startLat, lng: before.startLng }
+        : { field: "start", address: String(data.startAddress ?? ""), lat: Number(data.startLat) || 0, lng: Number(data.startLng) || 0 },
+      ...newStops.map((s, i) => ({ field: `stops[${i}]`, address: s.address, lat: s.lat, lng: s.lng })),
+      // End follows the new last stop only when it used to be the old last stop (i.e. it was defaulted); otherwise it stays.
+      keepEnd && !endFollowsStops
+        ? { field: "end", address: before.endAddress, lat: before.endLat, lng: before.endLng }
+        : keepEnd
+          ? { field: "end", address: newStops[newStops.length - 1].address, lat: newStops[newStops.length - 1].lat, lng: newStops[newStops.length - 1].lng }
+          : { field: "end", address: String(data.endAddress ?? ""), lat: Number(data.endLat) || 0, lng: Number(data.endLng) || 0 },
+    ];
+    const resolved = await resolveWithGeocoder(locs, lookup);
+    const stopRes = resolved.slice(1, -1);
+    Object.assign(patch, {
+      startAddress: resolved[0].address, startLat: resolved[0].lat, startLng: resolved[0].lng,
+      endAddress: resolved[resolved.length - 1].address, endLat: resolved[resolved.length - 1].lat, endLng: resolved[resolved.length - 1].lng,
+      stops: stopRes.length ? stopRes.map((r) => ({ address: r.address, lat: r.lat, lng: r.lng })) : null,
+    });
+    // A stale auto-title would now name the wrong places.
+    if (!("title" in data) && /^Drive to /.test(before.title)) patch.title = defaultTitle([...stopRes, resolved[resolved.length - 1]]);
+    if (!("estimatedTravelTime" in data) && !("scheduledArrival" in data)) {
+      const secs = await estimateTravelSeconds(resolved, lookup.places);
+      if (secs) patch.estimatedTravelTime = secs;
+    }
+  }
+  if ("paidBy" in data) patch.paidBy = resolvePayer(String(data.paidBy), lookup).key;
+  if ("vehicleName" in data && data.vehicleName) patch.vehicleName = resolveVehicle(String(data.vehicleName), lookup)?.name ?? null;
+
+  // Arrival follows departure + travel time unless the caller set it.
+  if (!("scheduledArrival" in data) && (("departure" in data) || ("estimatedTravelTime" in patch))) {
+    const dep = (patch.departure as Date | undefined) ?? before.departure;
+    const secs = (patch.estimatedTravelTime as number | undefined) ?? before.estimatedTravelTime;
+    patch.scheduledArrival = new Date(dep.getTime() + secs * 1000);
+  }
+
+  await prisma.scheduledDrive.update({ where: { id }, data: patch });
+  const drive = await prisma.scheduledDrive.findUnique({ where: { id } });
+  if (!drive) throw new ApiError(500, "The scheduled drive could not be read back after the update.");
+
+  const tz = lookup.timezone;
+  const changes: string[] = [];
+  if (+drive.departure !== +before.departure) changes.push(`departure: ${formatLocal(before.departure, tz)} → ${formatLocal(drive.departure, tz)}`);
+  if (drive.endAddress !== before.endAddress) changes.push(`destination: ${before.endAddress} → ${drive.endAddress}`);
+  if (drive.startAddress !== before.startAddress) changes.push(`start: ${before.startAddress} → ${drive.startAddress}`);
+  if (JSON.stringify(drive.stops) !== JSON.stringify(before.stops)) {
+    const names = (s: unknown) => ((Array.isArray(s) ? s : []) as Stop[]).map((x) => x.address.split(",")[0]).join(", ") || "none";
+    changes.push(`stops: ${names(before.stops)} → ${names(drive.stops)}`);
+  }
+  if (drive.isCanceled !== before.isCanceled) changes.push(drive.isCanceled ? "canceled" : "un-canceled");
+  for (const k of ["title", "notes", "repeatRule", "category", "paidBy", "vehicleName", "isEnabled"] as const) {
+    if (drive[k] !== before[k]) changes.push(`${k}: ${before[k] ?? "none"} → ${drive[k] ?? "none"}`);
+  }
+  return {
+    ...drive, updated: true, timezone: tz, changes,
+    departureLocal: formatLocal(drive.departure, tz), scheduledArrivalLocal: formatLocal(drive.scheduledArrival, tz),
+    summary: changes.length ? `Updated "${drive.title}": ${changes.join("; ")}.` : `"${drive.title}" already matched; nothing changed.`,
   };
 }
 

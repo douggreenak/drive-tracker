@@ -3,7 +3,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { GET as statsGET } from "@/app/api/stats/route";
 import { ApiError, errorResponse, parseDate } from "@/lib/api-input";
-import { buildContext, createScheduledDrive, upcomingWhere, createTripRecord, resolveNames } from "@/lib/context";
+import { buildContext, createScheduledDrive, updateScheduledDrive, upcomingWhere, createTripRecord, resolveNames } from "@/lib/context";
 
 const CATEGORIES = ["COMMUTE", "ERRAND", "ROAD_TRIP", "SCHOOL", "WORK", "LEISURE", "OTHER"] as const;
 const FUEL_TYPES = ["REGULAR", "MIDGRADE", "PREMIUM", "DIESEL"] as const;
@@ -212,6 +212,24 @@ export function createMcpServer() {
   }, async (a) => {
     return json(await createScheduledDrive(a));
   });
+
+  server.registerTool("update_scheduled_drive", {
+    description: "Modify an existing scheduled drive (find its id with list_scheduled_drives / get_context). Only the fields you give change. Use it to move a drive's time, add or replace stops (e.g. insert a lunch stop), change the destination, or cancel it (isCanceled: true). Place names are resolved like create_scheduled_drive; `stops` REPLACES the whole stop list, so include the existing stops you want to keep, in order. Travel time and arrival are re-estimated when the route or departure changes. There is no delete.",
+    inputSchema: {
+      id: z.string().describe("Scheduled drive id"),
+      date: z.string().optional().describe("YYYY-MM-DD (with departure_time)"),
+      departure_time: z.string().optional().describe("HH:mm or h:mm AM/PM"),
+      departure: z.string().optional().describe("Full ISO 8601 departure"),
+      start: z.string().optional(), end: z.string().optional(),
+      stops: z.union([z.string(), z.array(z.string())]).optional().describe("Full replacement list of stop names; [] clears them"),
+      title: z.string().optional(), notes: z.string().optional(),
+      category: z.enum(CATEGORIES).optional(),
+      repeat: z.enum(["NONE", "DAILY", "WEEKDAYS", "WEEKLY"]).optional(),
+      isCanceled: z.boolean().optional(), isEnabled: z.boolean().optional(),
+      paidBy: z.string().optional(), vehicle: z.string().optional(),
+      timezone: z.string().optional(),
+    },
+  }, async ({ repeat, vehicle, ...rest }) => json(await updateScheduledDrive({ ...rest, ...(repeat ? { repeatRule: repeat } : {}), ...(vehicle ? { vehicleName: vehicle } : {}) })));
 
   server.registerTool("get_context", {
     description: "Call this FIRST before logging or scheduling a drive. Returns the user's timezone, defaults (payer, vehicle, home address), saved places, vehicles, payer groups, recent addresses/trips and upcoming scheduled drives (to avoid duplicates).",

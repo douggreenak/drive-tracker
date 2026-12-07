@@ -1,9 +1,9 @@
 import { prisma } from "@/lib/db";
 import { NextRequest } from "next/server";
 import {
-  ApiError, SCHEDULED_KNOWN_KEYS, parseIdBody, parseScheduledPatch, readBody, route,
+  SCHEDULED_KNOWN_KEYS, parseIdBody, readBody, route,
 } from "@/lib/api-input";
-import { appTimeZone, createScheduledDrive, upcomingWhere } from "@/lib/context";
+import { appTimeZone, createScheduledDrive, updateScheduledDrive, upcomingWhere } from "@/lib/context";
 
 // Wall-clock `date` + `departure_time` values without a UTC offset are read in the body's `timezone`,
 // else APP_TIMEZONE, else UTC (see appTimeZone in lib/context.ts).
@@ -34,13 +34,11 @@ export const POST = route(async (request: NextRequest) => {
   return Response.json(await createScheduledDrive(body), { status: 201 });
 });
 
-// Partial update: only keys present in the body change.
+// Partial update: only keys present in the body change. Place names are resolved and the arrival time is
+// recomputed when the route or departure moves (see updateScheduledDrive).
 export const PATCH = route(async (request: NextRequest) => {
   const body = await readBody(request, SCHEDULED_KNOWN_KEYS);
-  const { id, data } = parseScheduledPatch(body, { defaultTimeZone: defaultTimeZone() });
-  if (Object.keys(data).length === 0) throw new ApiError(400, "No updatable fields in body");
-  const drive = await prisma.scheduledDrive.update({ where: { id }, data });
-  return Response.json(drive);
+  return Response.json(await updateScheduledDrive(body));
 });
 
 export const DELETE = route(async (request: NextRequest) => {

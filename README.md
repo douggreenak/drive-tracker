@@ -51,7 +51,7 @@ claude mcp add --transport http drive-tracker https://<your-domain>/mcp \
 ```
 
 Tools: `get_stats`, `list_trips`, `get_trip`, `log_trip`, `update_trip`, `list_gas_entries`,
-`add_gas_entry`, `list_vehicles`, `list_scheduled_drives`, `list_saved_places`,
+`add_gas_entry`, `list_vehicles`, `list_scheduled_drives`, `update_scheduled_drive`, `list_saved_places`,
 `list_payer_groups`, `get_settings`. There is deliberately no delete tool. Rotating
 `MCP_TOKEN_SECRET` revokes all tokens.
 
@@ -71,6 +71,10 @@ body's `timezone` (IANA name) or the `APP_TIMEZONE` env var, else America/Anchor
 `400` malformed body, `401` auth, `404` unknown id, `422` `{error, details:[{field,message}]}`.
 
 Tests: `npm test` (Node's built-in runner, no extra dependencies).
+
+### Modifying a scheduled drive (`PATCH /api/scheduled`, MCP `update_scheduled_drive`)
+
+Body: `{"id": "...", ...only the fields to change}` — e.g. `{"id":"…","stops":["Fred Meyer","Food Factory"]}`, `{"id":"…","date":"2026-12-10","departure_time":"12:00"}`, `{"id":"…","isCanceled":true}`. Place names are resolved like on create, `stops` replaces the whole list, and travel time/arrival are re-estimated when the route or departure moves. The response lists a plain `changes` array. No delete via MCP.
 
 ### Assistant-friendly API (no guessing)
 

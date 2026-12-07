@@ -8,6 +8,7 @@ const table = (defaults: () => Row) => {
     findMany: async (args: { where?: Row; take?: number } = {}) => rows.slice(0, args.take ?? rows.length).map((r) => ({ ...r })),
     findFirst: async () => (rows[0] ? { ...rows[0] } : null),
     findUnique: async ({ where }: { where: { id: string } }) => rows.find((r) => r.id === where.id) ?? null,
+    update: async ({ where, data }: { where: { id: string }; data: Record<string, unknown> }) => { const i = rows.findIndex((x) => x.id === where.id); if (i < 0) throw new Error("not found"); rows[i] = { ...rows[i], ...data }; return rows[i]; },
     create: async ({ data }: { data: Row }) => {
       const row = { id: `id${++n}`, createdAt: new Date(), updatedAt: new Date(), ...defaults(), ...data };
       rows.push(row);
