@@ -53,7 +53,7 @@ const scheduledBody = {
 
 const spec = {
   openapi: "3.1.0",
-  info: { title: "Drive Tracker API", version: "1.0.0", description: "REST API for trips, fuel, vehicles and schedules. Distances in miles, durations in seconds." },
+  info: { title: "Drive Tracker API", version: "1.0.0", description: "REST API for trips, fuel, vehicles and schedules. Distances in miles, trip durations in minutes." },
   servers: [{ url: "/" }],
   security: [{ apiKey: [] }, { bearer: [] }],
   components: { schemas: {

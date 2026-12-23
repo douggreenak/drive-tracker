@@ -1,5 +1,6 @@
 "use client";
 
+import { payerColor } from "@/lib/payers";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import StatCard from "@/components/StatCard";
@@ -10,8 +11,7 @@ interface Stats {
   totalMiles: number;
   totalGallons: number;
   totalSpent: number;
-  selfPaid: number;
-  parentsPaid: number;
+  paidByTotals: { key: string; name: string; spent: number }[];
   avgMpg: number;
   costPerMile: number;
   avgPricePerGallon: number;
@@ -231,37 +231,27 @@ export default function Dashboard() {
             Gas Spending Breakdown
           </h3>
           <div className="space-y-4">
-            <div>
-              <div className="flex justify-between mb-1.5">
-                <span className="text-sm font-medium">Paid by Me</span>
-                <span className="text-sm font-semibold">${stats.selfPaid.toFixed(2)}</span>
+            {stats.paidByTotals.length === 0 && (
+              <p className="text-sm" style={{ color: "var(--md-on-surface-variant)" }}>No gas logged yet</p>
+            )}
+            {stats.paidByTotals.map((p, i) => (
+              <div key={p.key}>
+                <div className="flex justify-between mb-1.5">
+                  <span className="text-sm font-medium">Paid by {p.name}</span>
+                  <span className="text-sm font-semibold">${p.spent.toFixed(2)}</span>
+                </div>
+                <div className="h-2.5 rounded-full overflow-hidden" style={{ background: "var(--md-surface-container-high)" }}>
+                  <div
+                    className="h-full rounded-full animate-progress"
+                    style={{
+                      width: `${stats.totalSpent > 0 ? (p.spent / stats.totalSpent) * 100 : 0}%`,
+                      background: payerColor(p.key, i),
+                      animationDelay: `${i * 0.1}s`,
+                    }}
+                  />
+                </div>
               </div>
-              <div className="h-2.5 rounded-full overflow-hidden" style={{ background: "var(--md-surface-container-high)" }}>
-                <div
-                  className="h-full rounded-full animate-progress"
-                  style={{
-                    width: `${stats.totalSpent > 0 ? (stats.selfPaid / stats.totalSpent) * 100 : 0}%`,
-                    background: "var(--md-primary)",
-                  }}
-                />
-              </div>
-            </div>
-            <div>
-              <div className="flex justify-between mb-1.5">
-                <span className="text-sm font-medium">Paid by Parents</span>
-                <span className="text-sm font-semibold">${stats.parentsPaid.toFixed(2)}</span>
-              </div>
-              <div className="h-2.5 rounded-full overflow-hidden" style={{ background: "var(--md-surface-container-high)" }}>
-                <div
-                  className="h-full rounded-full animate-progress"
-                  style={{
-                    width: `${stats.totalSpent > 0 ? (stats.parentsPaid / stats.totalSpent) * 100 : 0}%`,
-                    background: "var(--md-tertiary)",
-                    animationDelay: "0.1s",
-                  }}
-                />
-              </div>
-            </div>
+            ))}
           </div>
 
           {/* Monthly Budget */}

@@ -36,7 +36,7 @@ Base URL: ${c.baseUrl}
 API key: ${c.apiKey ?? "(not configured)"}
 Auth: send header "x-api-key: <key>" or "Authorization: Bearer <key>" on every /api/* call.
 OpenAPI spec: ${c.baseUrl}/api/openapi
-Units: distances in miles, durations in seconds.
+Units: distances in miles, trip durations in minutes.
 
 Endpoints (JSON):
   /api/trips            GET (search, category, favorites, from, to, sort, order, page, pageSize, full, includeRoute), POST, PATCH, DELETE

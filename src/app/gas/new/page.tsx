@@ -4,6 +4,7 @@ import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { useToast } from "@/components/Toast";
 import AnimatedCounter from "@/components/AnimatedCounter";
+import { usePayers } from "@/lib/payers";
 import { localDateInputToIso, localDateInputValue } from "@/lib/date-input";
 
 interface Trip {
@@ -23,10 +24,11 @@ const FUEL_TYPES = [
 export default function NewGasEntryPage() {
   const router = useRouter();
   const { toast } = useToast();
+  const payers = usePayers();
   const [date, setDate] = useState(localDateInputValue);
   const [gallons, setGallons] = useState("");
   const [pricePerGallon, setPricePerGallon] = useState("");
-  const [paidBy, setPaidBy] = useState<"SELF" | "PARENTS">("SELF");
+  const [paidBy, setPaidBy] = useState("SELF");
   const [fuelType, setFuelType] = useState("REGULAR");
   const [stationName, setStationName] = useState("");
   const [odometer, setOdometer] = useState("");
@@ -116,15 +118,15 @@ export default function NewGasEntryPage() {
           <label className="block text-sm font-medium mb-2" style={{ color: "var(--md-on-surface-variant)" }}>
             Who&apos;s paying?
           </label>
-          <div className="flex gap-2">
-            {(["SELF", "PARENTS"] as const).map((opt) => (
+          <div className="flex gap-2 flex-wrap">
+            {payers.options().map(({ key: opt, name }) => (
               <button
                 key={opt}
                 type="button"
                 onClick={() => setPaidBy(opt)}
                 className={`md-chip flex-1 justify-center ${paidBy === opt ? "active" : ""}`}
               >
-                {opt === "SELF" ? "Me" : "Parents"}
+                {name}
               </button>
             ))}
           </div>

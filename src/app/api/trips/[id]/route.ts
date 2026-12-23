@@ -41,6 +41,7 @@ export const GET = route(async (_request: NextRequest, { params }: { params: Pro
       legIndex: true,
       legTotal: true,
       isManualEntry: true,
+      divertedFromName: true,
       gasEntries: {
         select: { id: true, date: true, gallons: true, pricePerGallon: true, totalCost: true, paidBy: true, fuelType: true, stationName: true },
       },

@@ -50,6 +50,8 @@ model Trip {
   legTotal      Int      @default(1)
   // True for a drive logged after the fact instead of GPS-tracked live — see iOS `isManualEntry`.
   isManualEntry Boolean  @default(false)
+  // Where the drive was originally headed, when it was diverted partway. Mirrors iOS.
+  divertedFromName String?
   // Multi-stop waypoints (JSON array of {address,lat,lng}), start → stops → end.
   stops         Json?
   createdAt     DateTime     @default(now())

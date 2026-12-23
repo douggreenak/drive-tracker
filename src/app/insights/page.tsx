@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { payerColor } from "@/lib/payers";
 import { formatDistance, useDistanceUnit } from "@/lib/useDistanceUnit";
 
 interface MonthPoint {
@@ -10,12 +11,12 @@ interface MonthPoint {
   miles: number;
   gallons: number;
   trips: number;
-  selfPaid: number;
-  parentsPaid: number;
+  paidBy: Record<string, number>;
   mpg: number;
 }
 interface Analytics {
   monthly: MonthPoint[];
+  payers: { key: string; name: string }[];
   byVehicle: { name: string; spent: number; gallons: number }[];
   byFuel: { type: string; spent: number; gallons: number }[];
   byCategory: { category: string; trips: number; miles: number }[];
@@ -148,10 +149,9 @@ export default function InsightsPage() {
         <h3 className="text-sm font-medium mb-4" style={{ color: "var(--md-on-surface-variant)" }}>
           Who&apos;s paying for gas
         </h3>
-        <StackedPaidBy points={data.monthly} />
-        <div className="flex gap-4 mt-3 text-xs" style={{ color: "var(--md-on-surface-variant)" }}>
-          <Legend color="var(--md-primary)" label="Me" />
-          <Legend color="var(--md-tertiary)" label="Parents" />
+        <StackedPaidBy points={data.monthly} payers={data.payers} />
+        <div className="flex gap-4 mt-3 text-xs flex-wrap" style={{ color: "var(--md-on-surface-variant)" }}>
+          {data.payers.map((p, i) => <Legend key={p.key} color={payerColor(p.key, i)} label={p.name} />)}
         </div>
       </div>
 
@@ -280,17 +280,19 @@ function BarChart({ points, format }: { points: { label: string; value: number }
   );
 }
 
-function StackedPaidBy({ points }: { points: MonthPoint[] }) {
-  const max = Math.max(...points.map((p) => p.selfPaid + p.parentsPaid), 1);
+function StackedPaidBy({ points, payers }: { points: MonthPoint[]; payers: Analytics["payers"] }) {
+  const totalOf = (p: MonthPoint) => Object.values(p.paidBy).reduce((sum, spent) => sum + spent, 0);
+  const max = Math.max(...points.map(totalOf), 1);
   return (
     <div className="flex items-end gap-1.5 h-40">
       {points.map((p, i) => {
-        const total = p.selfPaid + p.parentsPaid;
+        const total = totalOf(p);
         return (
           <div key={i} className="flex-1 flex flex-col items-center gap-1 h-full justify-end" title={`$${total.toFixed(2)}`}>
             <div className="w-full flex flex-col justify-end rounded-t-md overflow-hidden" style={{ height: `${(total / max) * 100}%`, minHeight: total > 0 ? "3px" : "0" }}>
-              <div style={{ height: `${total > 0 ? (p.parentsPaid / total) * 100 : 0}%`, background: "var(--md-tertiary)" }} />
-              <div style={{ height: `${total > 0 ? (p.selfPaid / total) * 100 : 0}%`, background: "var(--md-primary)" }} />
+              {payers.map((payer, n) => (
+                <div key={payer.key} style={{ height: `${total > 0 ? ((p.paidBy[payer.key] ?? 0) / total) * 100 : 0}%`, background: payerColor(payer.key, n) }} />
+              ))}
             </div>
             <span className="text-[10px]" style={{ color: "var(--md-on-surface-variant)" }}>{p.label}</span>
           </div>

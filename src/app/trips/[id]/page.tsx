@@ -6,6 +6,7 @@ import dynamic from "next/dynamic";
 import { format } from "date-fns";
 import { useToast } from "@/components/Toast";
 import ConfirmDialog from "@/components/ConfirmDialog";
+import { payerBadgeStyle, usePayers } from "@/lib/payers";
 import { convertSpeed, formatDistance, useDistanceUnit } from "@/lib/useDistanceUnit";
 
 const MapView = dynamic(() => import("@/components/MapView"), { ssr: false });
@@ -52,6 +53,7 @@ export default function TripDetailPage({ params }: { params: Promise<{ id: strin
   const [confirmDelete, setConfirmDelete] = useState(false);
   const { toast } = useToast();
   const distanceUnit = useDistanceUnit();
+  const payers = usePayers();
 
   useEffect(() => {
     fetch(`/api/trips/${id}`)
@@ -74,23 +76,6 @@ export default function TripDetailPage({ params }: { params: Promise<{ id: strin
       toast(next ? "Added to favorites" : "Removed from favorites");
     } catch {
       toast("Could not update favorite", "error");
-    }
-  }
-
-  async function togglePaidBy() {
-    if (!trip) return;
-    const next = trip.paidBy === "PARENTS" ? "SELF" : "PARENTS";
-    try {
-      const response = await fetch("/api/trips", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id: trip.id, paidBy: next }),
-      });
-      if (!response.ok) throw new Error("Could not update payer");
-      setTrip({ ...trip, paidBy: next });
-      toast(next === "PARENTS" ? "Parents pay for this drive" : "You pay for this drive");
-    } catch {
-      toast("Could not update payer", "error");
     }
   }
 
@@ -184,14 +169,16 @@ export default function TripDetailPage({ params }: { params: Promise<{ id: strin
         >
           {Object.entries(CATEGORY_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
         </select>
-        <button
-          onClick={togglePaidBy}
-          className="md-badge !cursor-pointer"
-          style={{ background: trip.paidBy === "PARENTS" ? "var(--md-tertiary-container)" : "var(--md-primary-container)", color: "var(--md-on-surface)" }}
-          title="Tap to change who pays"
+        <select
+          value={trip.paidBy}
+          onChange={(e) => updateField({ paidBy: e.target.value })}
+          className="md-badge !border !cursor-pointer"
+          style={payerBadgeStyle(trip.paidBy)}
+          title="Change who pays"
+          aria-label="Who pays"
         >
-          {trip.paidBy === "PARENTS" ? "Parents pay" : "I pay"} ⇄
-        </button>
+          {payers.options(trip.paidBy).map((p) => <option key={p.key} value={p.key}>{payers.payText(p.key)}</option>)}
+        </select>
       </div>
 
       {/* Map */}
@@ -252,8 +239,8 @@ export default function TripDetailPage({ params }: { params: Promise<{ id: strin
               <div key={g.id} className="flex items-center justify-between text-sm">
                 <span>{g.gallons} gal · {g.stationName || "Fuel"}</span>
                 <span className="flex items-center gap-2">
-                  <span className="md-badge" style={{ background: g.paidBy === "PARENTS" ? "var(--md-tertiary-container)" : "var(--md-primary-container)", color: "var(--md-on-surface)" }}>
-                    {g.paidBy === "PARENTS" ? "Parents" : "Me"}
+                  <span className="md-badge" style={payerBadgeStyle(g.paidBy)}>
+                    {payers.nameOf(g.paidBy)}
                   </span>
                   ${g.totalCost.toFixed(2)}
                 </span>

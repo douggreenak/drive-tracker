@@ -6,6 +6,7 @@ import { format } from "date-fns";
 import { useToast } from "@/components/Toast";
 import ConfirmDialog from "@/components/ConfirmDialog";
 import { SkeletonRow } from "@/components/Skeleton";
+import { payerBadgeStyle, usePayers } from "@/lib/payers";
 import { localDateInputToIso, localDateInputValue } from "@/lib/date-input";
 
 interface GasEntry {
@@ -14,7 +15,7 @@ interface GasEntry {
   gallons: number;
   pricePerGallon: number;
   totalCost: number;
-  paidBy: "SELF" | "PARENTS";
+  paidBy: string;
   fuelType: string;
   stationName: string | null;
   odometer: number | null;
@@ -26,7 +27,7 @@ interface GasDraft {
   date: string;
   gallons: string;
   pricePerGallon: string;
-  paidBy: "SELF" | "PARENTS";
+  paidBy: string;
   fuelType: string;
   stationName: string;
   odometer: string;
@@ -38,12 +39,13 @@ const FUEL_LABELS: Record<string, string> = {
 
 export default function GasPage() {
   const [entries, setEntries] = useState<GasEntry[]>([]);
-  const [filter, setFilter] = useState<"ALL" | "SELF" | "PARENTS">("ALL");
+  const [filter, setFilter] = useState("ALL");
   const [sort, setSort] = useState("date");
   const [loading, setLoading] = useState(true);
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const [editDraft, setEditDraft] = useState<GasDraft | null>(null);
   const { toast } = useToast();
+  const payers = usePayers();
 
   const fetchEntries = useCallback(() => {
     const params = new URLSearchParams();
@@ -138,13 +140,13 @@ export default function GasPage() {
 
       {/* Filters */}
       <div className="flex gap-2 flex-wrap items-center mb-6 animate-fade-in-up stagger-2">
-        {(["ALL", "SELF", "PARENTS"] as const).map((f) => (
+        {["ALL", ...payers.options().map((p) => p.key)].map((f) => (
           <button
             key={f}
             onClick={() => setFilter(f)}
             className={`md-chip ${filter === f ? "active" : ""}`}
           >
-            {f === "ALL" ? "All" : f === "SELF" ? "Paid by Me" : "Paid by Parents"}
+            {f === "ALL" ? "All" : `Paid by ${payers.nameOf(f)}`}
           </button>
         ))}
         <div className="w-px h-6 mx-1" style={{ background: "var(--md-outline-variant)" }} />
@@ -191,7 +193,7 @@ export default function GasPage() {
                   {editDraft?.id === entry.id ? (
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <label className="text-xs">Date<input className="md-text-field mt-1 w-full" type="date" value={editDraft.date} onChange={(e) => setEditDraft({ ...editDraft, date: e.target.value })} /></label>
-                      <label className="text-xs">Paid by<select className="md-text-field mt-1 w-full" value={editDraft.paidBy} onChange={(e) => setEditDraft({ ...editDraft, paidBy: e.target.value as GasDraft["paidBy"] })}><option value="SELF">Me</option><option value="PARENTS">Parents</option></select></label>
+                      <label className="text-xs">Paid by<select className="md-text-field mt-1 w-full" value={editDraft.paidBy} onChange={(e) => setEditDraft({ ...editDraft, paidBy: e.target.value })}>{payers.options(editDraft.paidBy).map((p) => <option key={p.key} value={p.key}>{p.name}</option>)}</select></label>
                       <label className="text-xs">Gallons<input className="md-text-field mt-1 w-full" type="number" min="0.01" step="0.01" value={editDraft.gallons} onChange={(e) => setEditDraft({ ...editDraft, gallons: e.target.value })} /></label>
                       <label className="text-xs">Price per gallon<input className="md-text-field mt-1 w-full" type="number" min="0.01" step="0.001" value={editDraft.pricePerGallon} onChange={(e) => setEditDraft({ ...editDraft, pricePerGallon: e.target.value })} /></label>
                       <label className="text-xs">Fuel type<select className="md-text-field mt-1 w-full" value={editDraft.fuelType} onChange={(e) => setEditDraft({ ...editDraft, fuelType: e.target.value })}>{Object.entries(FUEL_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
@@ -203,13 +205,9 @@ export default function GasPage() {
                   <div className="flex items-center gap-2 mb-1.5 flex-wrap">
                     <span
                       className="md-badge"
-                      style={
-                        entry.paidBy === "SELF"
-                          ? { background: "var(--md-primary-container)", color: "var(--md-on-primary-container)" }
-                          : { background: "var(--md-tertiary-container)", color: "var(--md-on-surface)" }
-                      }
+                      style={payerBadgeStyle(entry.paidBy)}
                     >
-                      {entry.paidBy === "SELF" ? "Me" : "Parents"}
+                      {payers.nameOf(entry.paidBy)}
                     </span>
                     <span
                       className="md-badge"

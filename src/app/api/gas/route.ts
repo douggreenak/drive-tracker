@@ -69,7 +69,9 @@ export async function PATCH(request: NextRequest) {
   if (body.date !== undefined && (typeof body.date !== "string" || !Number.isFinite(Date.parse(body.date)))) {
     return Response.json({ error: "Invalid date" }, { status: 400 });
   }
-  if (body.paidBy !== undefined && body.paidBy !== "SELF" && body.paidBy !== "PARENTS") {
+  // Any payer group counts, as does the entry's current payer even if its group has since been removed.
+  if (body.paidBy !== undefined && body.paidBy !== existing.paidBy && !["SELF", "PARENTS"].includes(body.paidBy) &&
+      !(typeof body.paidBy === "string" && await prisma.payerGroup.findUnique({ where: { key: body.paidBy } }))) {
     return Response.json({ error: "Invalid payer" }, { status: 400 });
   }
   const fuelTypes = ["REGULAR", "MIDGRADE", "PREMIUM", "DIESEL"];
@@ -83,6 +85,7 @@ export async function PATCH(request: NextRequest) {
     ...(body.pricePerGallon !== undefined ? { pricePerGallon } : {}),
     ...(body.paidBy !== undefined ? { paidBy: body.paidBy } : {}),
     ...(body.fuelType !== undefined ? { fuelType: body.fuelType } : {}),
+    ...(body.vehicleName !== undefined ? { vehicleName: body.vehicleName ? String(body.vehicleName) : null } : {}),
     ...(body.stationName !== undefined ? { stationName: body.stationName ? String(body.stationName) : null } : {}),
     ...(body.odometer !== undefined ? { odometer: body.odometer === null || body.odometer === "" ? null : Number(body.odometer) } : {}),
     totalCost: gallons * pricePerGallon,

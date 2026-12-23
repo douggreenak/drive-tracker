@@ -1,9 +1,13 @@
 import { prisma } from "@/lib/db";
+import { startOfLocalMonth } from "@/lib/api-input";
+import { appTimeZone } from "@/lib/context";
+import { payerTotals } from "@/lib/payer-names";
 
 export async function GET(request: Request) {
   const now = new Date();
-  const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
-  const nextMonthStart = new Date(now.getFullYear(), now.getMonth() + 1, 1);
+  // The user's month, not the server's: Vercel runs in UTC.
+  const monthStart = startOfLocalMonth(appTimeZone(), 0, now);
+  const nextMonthStart = startOfLocalMonth(appTimeZone(), 1, now);
   const weekAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
   const requestedPeriod = new URL(request.url).searchParams.get("period");
   const period = requestedPeriod === "90d" || requestedPeriod === "12m" ? requestedPeriod : "30d";
@@ -28,6 +32,7 @@ export async function GET(request: Request) {
     currentGas,
     previousTrips,
     previousGas,
+    payerGroups,
   ] = await Promise.all([
     prisma.trip.aggregate({ _count: { _all: true }, _sum: { distance: true } }),
     prisma.trip.aggregate({
@@ -65,6 +70,7 @@ export async function GET(request: Request) {
       where: { date: { gte: previousStart, lt: currentStart } },
       _sum: { totalCost: true },
     }),
+    prisma.payerGroup.findMany({ orderBy: { sortOrder: "asc" } }),
   ]);
 
   const totalMiles = tripTotals._sum.distance ?? 0;
@@ -95,6 +101,7 @@ export async function GET(request: Request) {
     totalSpent: Math.round(totalSpent * 100) / 100,
     selfPaid: Math.round(selfPaid * 100) / 100,
     parentsPaid: Math.round(parentsPaid * 100) / 100,
+    paidByTotals: payerTotals(paidByGroups.map((g) => ({ paidBy: g.paidBy, spent: g._sum.totalCost ?? 0 })), payerGroups),
     avgMpg: totalGallons > 0 ? Math.round((totalMiles / totalGallons) * 10) / 10 : 0,
     costPerMile: totalMiles > 0 ? Math.round((totalSpent / totalMiles) * 100) / 100 : 0,
     avgPricePerGallon: Math.round((gasTotals._avg.pricePerGallon ?? 0) * 100) / 100,

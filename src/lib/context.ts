@@ -284,6 +284,13 @@ export async function updateScheduledDrive(raw: unknown) {
     patch.scheduledArrival = new Date(dep.getTime() + secs * 1000);
   }
 
+  // The phone only reads `canceledOccurrences`: canceling a one-time drive through `isCanceled` alone
+  // (as an assistant does) never showed up there.
+  if ("isCanceled" in data && !("canceledOccurrences" in data) && ((patch.repeatRule as string | undefined) ?? before.repeatRule) === "NONE") {
+    const dep = (patch.departure as Date | undefined) ?? before.departure;
+    patch.canceledOccurrences = data.isCanceled ? [dep.getTime() / 1000] : [];
+  }
+
   await prisma.scheduledDrive.update({ where: { id }, data: patch });
   const drive = await prisma.scheduledDrive.findUnique({ where: { id } });
   if (!drive) throw new ApiError(500, "The scheduled drive could not be read back after the update.");

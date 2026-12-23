@@ -374,6 +374,20 @@ export function startOfLocalDay(timeZone: string, now: Date = new Date()): Date 
   return zonedInstant({ y: g("year"), mo: g("month"), d: g("day") }, { h: 0, m: 0, s: 0 }, timeZone);
 }
 
+/** Midnight on the 1st of the current month in `timeZone`, moved by `offset` months. */
+export function startOfLocalMonth(timeZone: string, offset = 0, now: Date = new Date()): Date {
+  const [y, mo] = localDateKey(now, timeZone).split("-").map(Number);
+  const first = new Date(Date.UTC(y, mo - 1 + offset, 1)); // carries over year ends
+  return zonedInstant({ y: first.getUTCFullYear(), mo: first.getUTCMonth() + 1, d: 1 }, { h: 0, m: 0, s: 0 }, timeZone);
+}
+
+/** The calendar date of `at` in `timeZone`, as YYYY-MM-DD. The first 7 characters are the month. */
+export function localDateKey(at: Date, timeZone: string): string {
+  const parts = new Intl.DateTimeFormat("en-US", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(at);
+  const g = (t: string) => parts.find((p) => p.type === t)!.value;
+  return `${g("year").padStart(4, "0")}-${g("month")}-${g("day")}`;
+}
+
 /** Partial update: only keys present are validated and returned. `id` is returned separately. */
 export function parseScheduledPatch(raw: unknown, opts: { defaultTimeZone?: string } = {}): { id: string; data: Record<string, unknown> } {
   const o = camelKeys(unwrapPayload(raw, SCHEDULED_KNOWN_KEYS));
@@ -426,7 +440,7 @@ export const TRIP_KNOWN_KEYS: ReadonlySet<string> = new Set([
   "distance", "duration", "movingSeconds", "maxSpeed", "avgSpeed", "notes", "name", "routeEncoded",
   "matchedPolyline", "matchedFraction", "usedRouteMatching", "category", "isFavorite", "paidBy",
   "vehicleName", "vehicleMpg", "estimatedGallons", "scheduledDeparture", "scheduledArrival",
-  "journeyId", "legIndex", "legTotal", "isManualEntry", "stops", "vehicle", "payer", "start", "end",
+  "journeyId", "legIndex", "legTotal", "isManualEntry", "divertedFromName", "stops", "vehicle", "payer", "start", "end",
 ]);
 
 type FieldErr = { field: string; message: string };
@@ -474,7 +488,7 @@ export function parseTripCreate(raw: unknown): Record<string, unknown> {
   const distance = r.number("distance", { min: 0 });
   const duration = r.number("duration", { min: 0, int: true });
   if (!r.present("distance")) errors.push({ field: "distance", message: "required (miles)" });
-  if (!r.present("duration")) errors.push({ field: "duration", message: "required (seconds)" });
+  if (!r.present("duration")) errors.push({ field: "duration", message: "required (minutes)" });
   const coord = (k: string) => r.number(k) ?? 0;
   const startLat = coord("startLat"), startLng = coord("startLng"), endLat = coord("endLat"), endLng = coord("endLng");
   const category = r.category() ?? "OTHER";
@@ -510,7 +524,7 @@ export function parseTripCreate(raw: unknown): Record<string, unknown> {
     estimatedGallons: estimatedGallons ?? null,
     scheduledDeparture: scheduledDeparture ?? null, scheduledArrival: scheduledArrival ?? null,
     journeyId: str(o.journeyId) ?? null, legIndex: legIndex ?? 0, legTotal: legTotal ?? 1,
-    isManualEntry: isManualEntry ?? false, stops,
+    isManualEntry: isManualEntry ?? false, divertedFromName: str(o.divertedFromName) ?? null, stops,
   };
 }
 
@@ -532,6 +546,18 @@ export function parseTripPatch(raw: unknown): { id: string; data: Record<string,
   if (has("distance")) { const n = r.number("distance", { min: 0 }); if (n !== undefined) data.distance = n; }
   if (has("duration")) { const n = r.number("duration", { min: 0, int: true }); if (n !== undefined) data.duration = n; }
   if (has("routeEncoded")) data.routeEncoded = o.routeEncoded == null ? null : String(o.routeEncoded);
+  // The rest of what the iPhone app can change on a recorded trip. An explicit null clears the field.
+  for (const k of ["name", "matchedPolyline", "vehicleName", "divertedFromName", "journeyId"]) if (has(k)) data[k] = str(o[k]) ?? null;
+  for (const k of ["endDate", "scheduledDeparture", "scheduledArrival"]) if (has(k)) {
+    if (!r.present(k)) data[k] = null; else { const d = r.date(k); if (d) data[k] = d; }
+  }
+  for (const k of ["maxSpeed", "avgSpeed", "matchedFraction", "vehicleMpg", "estimatedGallons"]) if (has(k)) {
+    if (!r.present(k)) data[k] = null; else { const n = r.number(k, { min: 0 }); if (n !== undefined) data[k] = n; }
+  }
+  if (has("movingSeconds")) { if (!r.present("movingSeconds")) data.movingSeconds = null; else { const n = r.number("movingSeconds", { min: 0, int: true }); if (n !== undefined) data.movingSeconds = n; } }
+  if (has("usedRouteMatching")) { const b = r.bool("usedRouteMatching"); if (b !== undefined) data.usedRouteMatching = b; }
+  if (has("legIndex")) { const n = r.number("legIndex", { min: 0, int: true }); if (n !== undefined) data.legIndex = n; }
+  if (has("legTotal")) { const n = r.number("legTotal", { min: 1, int: true }); if (n !== undefined) data.legTotal = n; }
   if (has("startAddress")) data.startAddress = String(o.startAddress ?? "");
   if (has("endAddress")) data.endAddress = String(o.endAddress ?? "");
   for (const k of ["startLat", "startLng", "endLat", "endLng"]) if (has(k)) { const n = r.number(k); if (n !== undefined) data[k] = n; else if (!r.present(k)) errors.push({ field: k, message: "cannot be empty" }); }

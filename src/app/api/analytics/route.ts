@@ -1,31 +1,36 @@
 import { prisma } from "@/lib/db";
+import { localDateKey, startOfLocalMonth } from "@/lib/api-input";
+import { appTimeZone } from "@/lib/context";
+import { payerTotals } from "@/lib/payer-names";
 
 // Aggregated analytics for the Insights page: 12-month trends plus breakdowns by vehicle, fuel
 // type, and trip category. Personal-scale data, so we pull the (small, projected) rows and bucket
 // in JS rather than issuing a dozen grouped queries.
 export async function GET() {
-  const [trips, gas] = await Promise.all([
+  const [trips, gas, payerGroups] = await Promise.all([
     prisma.trip.findMany({ select: { date: true, distance: true, category: true } }),
     prisma.gasEntry.findMany({
       select: { date: true, gallons: true, totalCost: true, paidBy: true, vehicleName: true, fuelType: true },
     }),
+    prisma.payerGroup.findMany({ orderBy: { sortOrder: "asc" } }),
   ]);
 
   // Build the last 12 month buckets (oldest → newest), keyed YYYY-MM.
-  const now = new Date();
-  const months: { key: string; label: string; spent: number; miles: number; gallons: number; trips: number; selfPaid: number; parentsPaid: number }[] = [];
+  // Months are the user's, not the server's: Vercel runs in UTC.
+  const timeZone = appTimeZone();
+  const months: { key: string; label: string; spent: number; miles: number; gallons: number; trips: number; selfPaid: number; parentsPaid: number; paidBy: Record<string, number> }[] = [];
   const index = new Map<string, number>();
+  const monthKey = (date: Date) => localDateKey(date, timeZone).slice(0, 7);
   for (let i = 11; i >= 0; i--) {
-    const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
-    const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+    const d = startOfLocalMonth(timeZone, -i);
+    const key = monthKey(d);
     index.set(key, months.length);
     months.push({
       key,
-      label: d.toLocaleString("en-US", { month: "short" }),
-      spent: 0, miles: 0, gallons: 0, trips: 0, selfPaid: 0, parentsPaid: 0,
+      label: d.toLocaleString("en-US", { month: "short", timeZone }),
+      spent: 0, miles: 0, gallons: 0, trips: 0, selfPaid: 0, parentsPaid: 0, paidBy: {},
     });
   }
-  const monthKey = (date: Date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
 
   for (const t of trips) {
     const m = index.get(monthKey(new Date(t.date)));
@@ -41,8 +46,9 @@ export async function GET() {
     if (m !== undefined) {
       months[m].spent += g.totalCost;
       months[m].gallons += g.gallons;
+      months[m].paidBy[g.paidBy] = (months[m].paidBy[g.paidBy] ?? 0) + g.totalCost;
       if (g.paidBy === "PARENTS") months[m].parentsPaid += g.totalCost;
-      else months[m].selfPaid += g.totalCost;
+      else if (g.paidBy === "SELF") months[m].selfPaid += g.totalCost;
     }
     const vName = g.vehicleName || "Unspecified";
     const v = byVehicle.get(vName) ?? { spent: 0, gallons: 0 };
@@ -69,8 +75,11 @@ export async function GET() {
       trips: m.trips,
       selfPaid: round(m.selfPaid),
       parentsPaid: round(m.parentsPaid),
+      paidBy: Object.fromEntries(Object.entries(m.paidBy).map(([key, spent]) => [key, round(spent)])),
       mpg: m.gallons > 0 ? round(m.miles / m.gallons, 1) : 0,
     })),
+    // Everyone who paid within these months, largest first.
+    payers: payerTotals(months.flatMap((m) => Object.entries(m.paidBy).map(([paidBy, spent]) => ({ paidBy, spent }))), payerGroups),
     byVehicle: [...byVehicle.entries()]
       .map(([name, v]) => ({ name, spent: round(v.spent), gallons: round(v.gallons, 1) }))
       .sort((a, b) => b.spent - a.spent),

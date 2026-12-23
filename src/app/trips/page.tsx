@@ -7,6 +7,7 @@ import { useToast } from "@/components/Toast";
 import ConfirmDialog from "@/components/ConfirmDialog";
 import { SkeletonRow } from "@/components/Skeleton";
 import { localDateBoundary } from "@/lib/date-input";
+import { payerBadgeStyle, usePayers } from "@/lib/payers";
 import { formatDistance, useDistanceUnit } from "@/lib/useDistanceUnit";
 
 interface Trip {
@@ -50,6 +51,7 @@ export default function TripsPage() {
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const { toast } = useToast();
   const distanceUnit = useDistanceUnit();
+  const payers = usePayers();
 
   const fetchTrips = useCallback(() => {
     const params = new URLSearchParams();
@@ -251,13 +253,9 @@ export default function TripsPage() {
                     </span>
                     <span
                       className="md-badge"
-                      style={
-                        trip.paidBy === "PARENTS"
-                          ? { background: "var(--md-tertiary-container)", color: "var(--md-on-surface)" }
-                          : { background: "var(--md-primary-container)", color: "var(--md-on-primary-container)" }
-                      }
+                      style={payerBadgeStyle(trip.paidBy)}
                     >
-                      {trip.paidBy === "PARENTS" ? "Parents" : "Me"}
+                      {payers.nameOf(trip.paidBy)}
                     </span>
                     <span className="text-xs" style={{ color: "var(--md-on-surface-variant)" }}>
                       {formatDistance(trip.distance, distanceUnit)} · {formatDuration(trip.duration)}

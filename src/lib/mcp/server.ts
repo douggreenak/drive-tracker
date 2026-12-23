@@ -61,7 +61,7 @@ export function createMcpServer() {
   });
 
   server.registerTool("list_trips", {
-    description: "List trips, newest first by default. Distances are in miles, durations in seconds.",
+    description: "List trips, newest first by default. Distances are in miles, trip durations in minutes.",
     inputSchema: {
       search: z.string().optional().describe("Match against start/end address and notes"),
       category: z.enum(CATEGORIES).optional(),

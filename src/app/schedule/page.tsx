@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { format } from "date-fns";
+import { payerBadgeStyle, usePayers } from "@/lib/payers";
 
 interface ScheduledDrive {
   id: string;
@@ -21,11 +22,17 @@ interface ScheduledDrive {
   lastStartedAt: string | null;
   lastCompletedAt: string | null;
   skippedOccurrences: number[] | null;
+  canceledOccurrences: number[] | null;
   stops: Array<{ address?: string; lat: number; lng: number }> | null;
 }
 
 function isSkipped(drive: ScheduledDrive, date: Date): boolean {
   return (drive.skippedOccurrences ?? []).some((s) => Math.abs(s * 1000 - date.getTime()) < 60000);
+}
+
+// Canceled as a whole, or just this one departure of a repeating drive (iOS `canceledOccurrences`).
+function isCanceledAt(drive: ScheduledDrive, date: Date): boolean {
+  return drive.isCanceled || (drive.canceledOccurrences ?? []).some((s) => Math.abs(s * 1000 - date.getTime()) < 60000);
 }
 
 const CATEGORY_LABELS: Record<string, string> = {
@@ -101,7 +108,7 @@ function statusReferenceDeparture(drive: ScheduledDrive, now: Date = new Date())
 }
 
 function statusFor(drive: ScheduledDrive, dep: Date): { label: string; color: string } {
-  if (drive.isCanceled) return { label: "CANCELED", color: "var(--md-error)" };
+  if (isCanceledAt(drive, dep)) return { label: "CANCELED", color: "var(--md-error)" };
   const now = Date.now();
   const budgetMs = new Date(drive.scheduledArrival).getTime() - new Date(drive.departure).getTime();
   const lo = dep.getTime() - 30 * 60000;
@@ -117,6 +124,8 @@ function statusFor(drive: ScheduledDrive, dep: Date): { label: string; color: st
 
 export default function SchedulePage() {
   const [drives, setDrives] = useState<ScheduledDrive[] | null>(null);
+  const [error, setError] = useState("");
+  const payers = usePayers();
 
   const fetchDrives = useCallback(() => {
     fetch("/api/scheduled").then((r) => r.json()).then(setDrives).catch(() => setDrives([]));
@@ -124,15 +133,26 @@ export default function SchedulePage() {
 
   useEffect(() => { fetchDrives(); }, [fetchDrives]);
 
-  // Cancel keeps the drive visible with a CANCELED status; Restore un-cancels it. The scheduled
-  // PATCH route re-validates the whole record, so send back the full drive we already have.
-  async function setCanceled(drive: ScheduledDrive, canceled: boolean) {
-    setDrives((prev) => prev?.map((d) => (d.id === drive.id ? { ...d, isCanceled: canceled } : d)) ?? prev);
-    await fetch("/api/scheduled", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ...drive, isCanceled: canceled }),
-    }).catch(() => {});
+  // Cancel keeps the drive visible with a CANCELED status; Restore un-cancels it. For a repeating
+  // drive that means only the departure shown, as on the phone. Send just the fields that change:
+  // posting the whole record back overwrote anything edited on the phone since this page loaded.
+  async function setCanceled(drive: ScheduledDrive, dep: Date, canceled: boolean) {
+    // The phone only reads `canceledOccurrences`, so that is always set, for one-time drives too.
+    const others = (drive.canceledOccurrences ?? []).filter((s) => Math.abs(s * 1000 - dep.getTime()) >= 60000);
+    const change: Partial<ScheduledDrive> = { canceledOccurrences: canceled ? [...others, dep.getTime() / 1000] : others };
+    if (drive.repeatRule === "NONE" || (!canceled && drive.isCanceled)) change.isCanceled = canceled;
+    setError("");
+    setDrives((prev) => prev?.map((d) => (d.id === drive.id ? { ...d, ...change } : d)) ?? prev);
+    try {
+      const response = await fetch("/api/scheduled", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: drive.id, ...change }),
+      });
+      if (!response.ok) throw new Error("Could not update the drive");
+    } catch {
+      setError(`“${drive.title}” couldn’t be ${canceled ? "canceled" : "restored"}. Check your connection and try again.`);
+    }
     fetchDrives();
   }
 
@@ -172,6 +192,8 @@ export default function SchedulePage() {
         </p>
       </div>
 
+      {error && <p role="alert" className="text-sm mb-4" style={{ color: "var(--md-error)" }}>{error}</p>}
+
       {rows.length === 0 ? (
         <div className="md-card text-center py-16 animate-scale-in">
           <p className="font-medium mb-1">Nothing scheduled</p>
@@ -183,8 +205,9 @@ export default function SchedulePage() {
         <div className="space-y-3">
           {rows.map(({ drive, dep }, i) => {
             const status = statusFor(drive, dep);
+            const canceled = isCanceledAt(drive, dep);
             return (
-              <div key={drive.id} className="md-card animate-fade-in-up" style={{ animationDelay: `${i * 40}ms`, opacity: drive.isCanceled ? 0.6 : 1 }}>
+              <div key={drive.id} className="md-card animate-fade-in-up" style={{ animationDelay: `${i * 40}ms`, opacity: canceled ? 0.6 : 1 }}>
                 <div className="flex items-start justify-between gap-3">
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2 mb-1.5 flex-wrap">
@@ -194,8 +217,8 @@ export default function SchedulePage() {
                       <span className="md-badge" style={{ background: "var(--md-surface-container-high)" }}>
                         {REPEAT_LABELS[drive.repeatRule] || drive.repeatRule}
                       </span>
-                      <span className="md-badge" style={{ background: drive.paidBy === "PARENTS" ? "var(--md-tertiary-container)" : "var(--md-primary-container)", color: "var(--md-on-surface)" }}>
-                        {drive.paidBy === "PARENTS" ? "Parents pay" : "I pay"}
+                      <span className="md-badge" style={payerBadgeStyle(drive.paidBy)}>
+                        {payers.payText(drive.paidBy)}
                       </span>
                     </div>
                     <p className="font-medium truncate">{drive.title}</p>
@@ -229,11 +252,11 @@ export default function SchedulePage() {
                 </div>
                 <div className="flex items-center gap-2 mt-3 pt-3" style={{ borderTop: "1px solid var(--md-outline-variant)" }}>
                   <button
-                    onClick={() => setCanceled(drive, !drive.isCanceled)}
+                    onClick={() => setCanceled(drive, dep, !canceled)}
                     className="md-chip"
-                    style={{ color: drive.isCanceled ? "var(--md-success)" : "var(--md-warning)" }}
+                    style={{ color: canceled ? "var(--md-success)" : "var(--md-warning)" }}
                   >
-                    {drive.isCanceled ? "Restore" : "Cancel"}
+                    {canceled ? "Restore" : "Cancel"}
                   </button>
                   <button
                     onClick={() => deleteDrive(drive)}
